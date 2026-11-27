@@ -9,6 +9,7 @@ Panel izquierdo: buscar origen y destino por nombre, filtrar por pabellon y piso
 clic derecho = destino. Atajos: espacio = iniciar, b = barrera en el tramo, a = ascensor fuera de servicio, r = reiniciar.
 """
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pyqtgraph as pg
@@ -18,10 +19,11 @@ from interfaz.vista import COL_ASC, COL_ESC, COL_PISO, Vista
 from logica import algoritmos as alg
 from logica import ascensores
 from logica import buscador
+from logica import reporte
 from logica import tiempo
 from logica.simulador import Simulador
 from modelo import construccion
-from modelo.config import CAPTURAS, PLANO
+from modelo.config import CAPTURAS, PLANO, REPORTES
 
 MAX_RESULTADOS = 150
 INTERVALO_MS = 30
@@ -130,7 +132,11 @@ class App(QtWidgets.QMainWindow):
         b = QtWidgets.QPushButton("Ejemplo")
         b.setFocusPolicy(QtCore.Qt.NoFocus)
         b.clicked.connect(self.ejemplo)
-        grid.addWidget(b, 2, 0, 1, 2)
+        grid.addWidget(b, 2, 0)
+        b = QtWidgets.QPushButton("Generar reporte")
+        b.setFocusPolicy(QtCore.Qt.NoFocus)
+        b.clicked.connect(self.generar_reporte)
+        grid.addWidget(b, 2, 1)
         lay.addLayout(grid)
         vel = QtWidgets.QHBoxLayout()
         vel.addWidget(QtWidgets.QLabel("Velocidad"))
@@ -386,6 +392,27 @@ class App(QtWidgets.QMainWindow):
         for _ in range(4):
             QtWidgets.QApplication.processEvents()
         self.grab().save(str(ruta))
+
+    def generar_reporte(self):
+        if self.sim.estado != "llego":
+            self.lbl_msg.setText("El reporte se genera cuando el recorrido termina: pulsa Iniciar y espera a que llegue.")
+            return
+        self._refrescar()
+        QtWidgets.QApplication.processEvents()
+        buf = QtCore.QBuffer()
+        buf.open(QtCore.QIODevice.WriteOnly)
+        self.grab().save(buf, "PNG")
+        png = bytes(buf.data())
+        REPORTES.mkdir(exist_ok=True)
+        sugerido = REPORTES / f"reporte_{datetime.now():%Y-%m-%d_%H-%M-%S}.html"
+        ruta, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Guardar reporte", str(sugerido), "HTML (*.html)")
+        if not ruta:
+            return
+        if not ruta.lower().endswith(".html"):
+            ruta += ".html"
+        Path(ruta).write_text(reporte.generar_html(self.G, self.sim, png), encoding="utf-8")
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(ruta))
+        self.lbl_msg.setText(f"Reporte guardado en {ruta}")
 
     def closeEvent(self, ev):
         self.timer.stop()

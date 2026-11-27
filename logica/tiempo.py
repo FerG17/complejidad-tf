@@ -14,35 +14,43 @@ from modelo.config import (ALTO_PISO, F_ESCALERA_EXT, T_ASCENSOR_ESPERA, T_ASCEN
                            T_PUERTA, VEL_ACCESIBLE, VEL_CAMINAR)
 
 
-def _tipo_arista(G, a, b, solo_acc):
-    """Tipo de la arista a-b que usaria A* (la de menor peso si hay varias)."""
-    mejor = None
-    for v, w, tipo, acc in G.adj[a]:
-        if v == b and (acc or not solo_acc) and (mejor is None or w < mejor[0]):
-            mejor = (w, tipo)
-    return mejor[1] if mejor else "pasillo"
+def arista(G, a, b, solo_acc=True):
+    """Arista a-b que usaria A* (la de menor peso si hay varias): dict(w, tipo, acc, nota) o None."""
+    idx = getattr(G, "_indice_aristas", None)
+    if idx is None or idx[0] != len(G.aristas):
+        d = {}
+        for e in G.aristas:
+            d.setdefault(frozenset((e["a"], e["b"])), []).append(e)
+        G._indice_aristas = idx = (len(G.aristas), d)
+    cand = [e for e in idx[1].get(frozenset((a, b)), []) if e["acc"] or not solo_acc]
+    return min(cand, key=lambda e: e["w"]) if cand else None
+
+
+def tiempo_tramo(G, a, b, tipo, solo_acc=True, en_ascensor=False):
+    """-> (categoria, segundos) de un tramo. categoria: 'caminar' | 'escaleras' | 'ascensor'.
+    en_ascensor: True si el tramo anterior tambien fue de ascensor (no se vuelve a contar la espera)."""
+    vel = VEL_ACCESIBLE if solo_acc else VEL_CAMINAR
+    d = G.d3(a, b)
+    pisos = max(abs(G.nodos[a]["z"] - G.nodos[b]["z"]) / ALTO_PISO, 1.0)
+    if tipo == "ascensor":
+        return "ascensor", T_ASCENSOR_PISO * pisos + (0.0 if en_ascensor else T_ASCENSOR_ESPERA)
+    if tipo == "escalera":
+        return "escaleras", T_ESCALERA_PISO * pisos
+    if tipo == "escalera_ext":
+        return "escaleras", d / vel * F_ESCALERA_EXT
+    return "caminar", d / vel + (T_PUERTA if tipo == "puerta" else 0.0)
 
 
 def tiempo_ruta(G, ruta, solo_acc=True):
     """-> dict(total, caminar, escaleras, ascensor) en segundos."""
-    vel = VEL_ACCESIBLE if solo_acc else VEL_CAMINAR
     t = dict(caminar=0.0, escaleras=0.0, ascensor=0.0)
-    en_ascensor = False
+    previo = None
     for a, b in zip(ruta or [], (ruta or [])[1:]):
-        tipo = _tipo_arista(G, a, b, solo_acc)
-        d = G.d3(a, b)
-        pisos = abs(G.nodos[a]["z"] - G.nodos[b]["z"]) / ALTO_PISO
-        if tipo == "ascensor":
-            if not en_ascensor:
-                t["ascensor"] += T_ASCENSOR_ESPERA
-            t["ascensor"] += T_ASCENSOR_PISO * max(pisos, 1.0)
-        elif tipo == "escalera":
-            t["escaleras"] += T_ESCALERA_PISO * max(pisos, 1.0)
-        elif tipo == "escalera_ext":
-            t["escaleras"] += d / vel * F_ESCALERA_EXT
-        else:
-            t["caminar"] += d / vel + (T_PUERTA if tipo == "puerta" else 0.0)
-        en_ascensor = tipo == "ascensor"
+        e = arista(G, a, b, solo_acc)
+        tipo = e["tipo"] if e else "pasillo"
+        cat, seg = tiempo_tramo(G, a, b, tipo, solo_acc, previo == "ascensor")
+        t[cat] += seg
+        previo = tipo
     t["total"] = sum(t.values())
     return t
 

@@ -5,6 +5,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DATOS = RAIZ / "datos"
 PLANO = DATOS / "plano.png"
 CAPTURAS = RAIZ / "capturas"
+REPORTES = RAIZ / "reportes"   # carpeta sugerida al guardar reportes HTML (ignorada por git)
 
 ESCALA = 0.275        # metros por pixel del plano
 ALTO_PISO = 3.5       # metros entre pisos
