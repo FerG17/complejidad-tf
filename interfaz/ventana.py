@@ -18,6 +18,7 @@ from interfaz.vista import COL_ASC, COL_ESC, COL_PISO, Vista
 from logica import algoritmos as alg
 from logica import ascensores
 from logica import buscador
+from logica import tiempo
 from logica.simulador import Simulador
 from modelo import construccion
 from modelo.config import CAPTURAS, PLANO
@@ -364,11 +365,12 @@ class App(QtWidgets.QMainWindow):
         N, s = self.G.nodos, self.sim
         modo = "SOLO ACCESIBLE" if s.solo_acc else "TODAS LAS RUTAS (con escaleras)"
         piso_w = f"   |   piso del caminante: {self.vista.piso_caminante}" if self.vista.piso_caminante else ""
+        t_est = f"   |   tiempo estimado: {tiempo.texto(s.tiempo)}" if s.tiempo else ""
         self.lbl_msg.setText(s.msg)
         self.lbl_info.setText(
             f"Origen: {N[s.origen]['nombre'] if s.origen else '-'}    Destino: {N[s.destino]['nombre'] if s.destino else '-'}"
             f"    Modo: {modo}\nNodos expandidos por A*: {s.n_exp}   |   recorrido: {s.distancia_recorrida():.0f} m"
-            f"   |   recalculos: {s.recalculos}{piso_w}")
+            f"   |   recalculos: {s.recalculos}{piso_w}{t_est}")
 
     def tick(self):
         v = self.s_v.value()
