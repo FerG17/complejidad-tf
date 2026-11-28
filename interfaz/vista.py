@@ -8,146 +8,14 @@ barreras) se actualiza en cada paso. Mouse en el 3D: arrastrar = rotar, rueda = 
 import numpy as np
 import pyqtgraph as pg
 import pyqtgraph.opengl as gl
-from OpenGL import GL
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from modelo.config import ESCALA
+from interfaz.estilo import (CAPA, COL_ASC, COL_COLUMNA, COL_ESC, COL_MURO, COL_TECHO, COL_TIPO, FONDO_3D,
+                             MARGEN_HUELLA, PESO_CLIC, PISOS_MAX, SUELO_PX, VACIO3, VERT, ZEXAG_CAMPUS, ALTO_PISO, Plano, col_piso, qcolor, rgba)
+from interfaz.geometria import Malla, rectangulo
 from modelo.construccion import HUELLAS
 
-CAPA = {GL.GL_DEPTH_TEST: False, GL.GL_BLEND: True, GL.GL_CULL_FACE: False,
-        "glBlendFuncSeparate": (GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)}
-
-ZEXAG_CAMPUS = 2.0
-ALTO_PISO = 3.5
-COL_PISO = ["#1f77b4", "#2ca02c", "#ff7f0e", "#9467bd", "#d62728", "#8c564b", "#17becf"]
-COL_EXT = "#7a869a"
-COL_ESC, COL_ASC = "#d62828", "#1b9e3e"
-COL_COLUMNA, COL_MURO, COL_TECHO = "#334155", "#64748b", "#94a3b8"
-VERT = ("escalera", "escalera_ext", "ascensor")
-COL_TIPO = {"pasillo": "#9aa7b8", "peatonal": "#3b6fb6", "rampa": "#d4a017", "puerta": "#f28c1b",
-            "pasaje": "#2a9d8f", "escalera": COL_ESC, "escalera_ext": COL_ESC, "ascensor": COL_ASC}
-PESO_CLIC = {"zona": 1.0, "ascensor": 1.0, "escalera": 1.0, "entrada_accesible": 1.0, "entrada_campus": 1.0,
-             "puerta": 1.3}
-FONDO_3D = (247, 249, 252)
-PISOS_MAX = 7
-MARGEN_HUELLA = 1.5
-SUELO_PX = (20, 790, 250, 780)
-
-
-def col_piso(p):
-    return COL_EXT if p <= 0 else COL_PISO[(p - 1) % len(COL_PISO)]
-
-
-def rgba(hexa, a=1.0):
-    c = QtGui.QColor(hexa)
-    return (c.redF(), c.greenF(), c.blueF(), a)
-
-
-def qcolor(hexa, a=1.0):
-    c = QtGui.QColor(hexa)
-    c.setAlphaF(a)
-    return c
-
-
-def _hull(pts):
-    pts = sorted(set(map(tuple, pts)))
-    if len(pts) < 3:
-        return np.array(pts, float)
-
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-    lo, up = [], []
-    for p in pts:
-        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
-            lo.pop()
-        lo.append(p)
-    for p in reversed(pts):
-        while len(up) >= 2 and cross(up[-2], up[-1], p) <= 0:
-            up.pop()
-        up.append(p)
-    return np.array(lo[:-1] + up[:-1], float)
-
-
-def _rectangulo(pts, margen):
-    """Rectangulo orientado de area minima que contiene los puntos (esquinas en sentido antihorario)."""
-    h = _hull(pts)
-    mejor = None
-    for i in range(len(h)):
-        d = h[(i + 1) % len(h)] - h[i]
-        a = np.arctan2(d[1], d[0])
-        c, s = np.cos(a), np.sin(a)
-        M = np.array([[c, -s], [s, c]])
-        q = h @ M
-        mn, mx = q.min(0) - margen, q.max(0) + margen
-        area = np.prod(mx - mn)
-        if mejor is None or area < mejor[0]:
-            mejor = (area, M, mn, mx)
-    _, M, mn, mx = mejor
-    esq = np.array([[mn[0], mn[1]], [mx[0], mn[1]], [mx[0], mx[1]], [mn[0], mx[1]]])
-    return esq @ M.T
-
-
-class _Malla:
-    """Acumula la geometria de los cascarones: superficies translucidas, aristas y columnas."""
-
-    def __init__(self, zex):
-        self.zex = zex
-        self.v, self.f, self.c, self.nv = [], [], [], 0
-        self.bp, self.bc, self.kp, self.kc = [], [], [], []
-
-    def _z(self, H, z):
-        return np.c_[H, np.full(len(H), z * self.zex)]
-
-    def anillo(self, H, z, col):
-        v = self._z(H, z)
-        a = np.vstack([v, v[:1]])
-        seg = np.repeat(a, 2, axis=0)[1:-1]
-        self.bp.append(seg)
-        self.bc.append(np.tile(col, (len(seg), 1)))
-
-    def losa(self, H, z, col, borde):
-        n = len(H)
-        self.v.append(self._z(H, z))
-        self.f.append(np.array([[self.nv, self.nv + k, self.nv + k + 1] for k in range(1, n - 1)]))
-        self.c.append(np.tile(col, (n - 2, 1)))
-        self.nv += n
-        self.anillo(H, z, borde)
-
-    def muro(self, H, z0, z1, col):
-        n = len(H)
-        self.v += [self._z(H, z0), self._z(H, z1)]
-        caras = []
-        for i in range(n):
-            j = (i + 1) % n
-            caras += [[self.nv + i, self.nv + j, self.nv + n + j], [self.nv + i, self.nv + n + j, self.nv + n + i]]
-        self.f.append(np.array(caras))
-        self.c.append(np.tile(col, (len(caras), 1)))
-        self.nv += 2 * n
-
-    def columnas(self, H, idx, z0, z1, col):
-        for i in idx:
-            self.kp.append(np.array([[H[i, 0], H[i, 1], z0 * self.zex], [H[i, 0], H[i, 1], z1 * self.zex]]))
-            self.kc.append(np.tile(col, (2, 1)))
-
-
-class Plano(pg.PlotWidget):
-    """PlotWidget que conserva la proporcion del plano (sin franjas blancas)."""
-    RELACION = 503 / 740
-
-    def __init__(self):
-        super().__init__(background="w")
-        sp = self.sizePolicy()
-        sp.setHeightForWidth(True)
-        self.setSizePolicy(sp)
-
-    def hasHeightForWidth(self):
-        return True
-
-    def heightForWidth(self, w):
-        return int(w * self.RELACION) + 26
-
-
-VACIO3 = np.empty((0, 3))
 
 
 class Vista(QtCore.QObject):
@@ -226,7 +94,7 @@ class Vista(QtCore.QObject):
             if p in HUELLAS:
                 H = [np.array([(x * ESCALA, -y * ESCALA) for x, y in poly]) for poly in HUELLAS[p]]
             else:
-                H = [_rectangulo(np.c_[self.X3[m], self.Y3[m]], MARGEN_HUELLA)]
+                H = [rectangulo(np.c_[self.X3[m], self.Y3[m]], MARGEN_HUELLA)]
             self.huella[p] = H
             self.col_idx[p] = [list(range(0, len(h), 5 if len(h) > 12 else 1)) for h in H]
             self.npisos[p] = int(self.PISO[m].max())
@@ -461,7 +329,7 @@ class Vista(QtCore.QObject):
         self._set_lineas(self.g_lineas, lin, col)
         self._set_lineas(self.g_vert, lv, cv)
 
-        M = _Malla(zex)
+        M = Malla(zex)
         for p in self.pabs:
             self._cascaron(M, p, pv, p in sel or not sel)
         if M.v:
