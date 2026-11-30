@@ -11,6 +11,7 @@ Ascensores fuera de servicio: se pueden marcar en cualquier momento (antes de in
 
 from logica import algoritmos as alg
 from logica import ascensores
+from logica import tiempo
 
 VEL_M_S = 1.2   # velocidad de recorrido simulada (m/s, ritmo de silla de ruedas)
 
@@ -37,6 +38,8 @@ class Simulador:
         self.n_exp = 0
         self.ruta = None
         self.costo = 0.0
+        self.tiempo = None         # tiempo estimado del viaje completo: lo ya caminado + la ruta actual (logica.tiempo)
+        self.acc_ruta = self.solo_acc   # modo con el que se busco la ruta (el checkbox puede cambiar despues)
         self.aristas_bloq = set()
         self.nodos_bloq = set()
         self.recalculos = 0
@@ -64,6 +67,8 @@ class Simulador:
         self.expandidos = []
         self.n_exp = 0
         self.ruta = None
+        self.tiempo = None
+        self.acc_ruta = self.solo_acc
         bloq = frozenset((self.nodos_bloq | self.fuera) - {desde})
         if not alg.bfs_alcanzable(self.G, desde, self.destino, self.solo_acc, bloq, self.aristas_bloq):
             self.estado = "sin_ruta"
@@ -100,10 +105,15 @@ class Simulador:
                     self.n_exp = ev[3]
                 elif ev[0] == "fin":
                     self.ruta, self.costo = ev[1], ev[2]
+                    # tras un recalculo la ruta nueva parte del nodo actual (= ultimo de lo recorrido): se suma lo ya
+                    # caminado para que el tiempo sea el del viaje completo, igual que en el reporte
+                    viaje = (self.recorrido + self.ruta[1:] if self.recorrido and self.recorrido[-1] == self.ruta[0]
+                             else self.ruta)
+                    self.tiempo = tiempo.tiempo_ruta(self.G, viaje, self.acc_ruta)
                     self.walker_i, self.walker_s = 0, 0.0
                     self.estado = "caminando"
                     self.msg = (f"Ruta encontrada: {len(self.ruta)} nodos, costo {self.costo:.0f} m-eq, "
-                                f"{self.n_exp} nodos expandidos. Recorriendo...")
+                                f"{self.n_exp} nodos expandidos. Tiempo estimado: {tiempo.texto(self.tiempo)}. Recorriendo...")
                     break
                 else:
                     self.estado = "sin_ruta"
