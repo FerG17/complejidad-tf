@@ -153,12 +153,13 @@ def _lista_pisos(d):
 def generar_html(G, sim, captura_png=None):
     N = G.nodos
     ruta = sim.recorrido
-    t = tiempo.tiempo_ruta(G, ruta, sim.solo_acc)
+    acc = sim.acc_ruta   # modo con el que se camino, no el estado actual del checkbox
+    t = tiempo.tiempo_ruta(G, ruta, acc)
     dist = sim.distancia_recorrida()
-    ps = pasos(G, ruta, sim.solo_acc)
-    no_acc = tramos_no_accesibles(G, ruta, sim.solo_acc)
+    ps = pasos(G, ruta, acc)
+    no_acc = tramos_no_accesibles(G, ruta, acc)
     permanentes, por_asc = pisos_inaccesibles(G, sim)
-    modo = "Solo rutas accesibles" if sim.solo_acc else "Todas las rutas (con escaleras)"
+    modo = "Solo rutas accesibles" if acc else "Todas las rutas (con escaleras)"
     pabs = []
     for n in ruta:
         p = N[n]["pab"]
